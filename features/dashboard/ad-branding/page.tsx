@@ -10,6 +10,9 @@
  * loaded only when a video is saved), each frame drawn with the logos on top,
  * the sound kept. No upload, no API call, nothing stored.
  *
+ * A watermark (one brand logo, white / dark / its own colours, see-through,
+ * centred, under the other logos) is a logo with an opacity.
+ *
  * Every logo is kept in media-relative units (centre x/y and width as a
  * fraction of the picture), so the on-screen preview and the full-resolution
  * download place it identically.
@@ -46,6 +49,137 @@ type Logo = {
   outline?: number
   base?: string
   light?: boolean
+  /** Watermark only: how see-through it is (5–100 %) and the colour it is drawn in. */
+  opacity?: number
+  tone?: WatermarkTone
+}
+
+/**
+ * The watermark — one brand logo, large, see-through, in the middle of the
+ * picture (like the faint agency marks on portal photos). It is a Logo with
+ * `opacity`, kept first in the list so it is drawn under the other logos.
+ * White or dark turns the whole logo that one colour; "colour" keeps its own.
+ */
+type WatermarkTone = "white" | "dark" | "colour"
+const WATERMARK_KEY = "watermark"
+const WATERMARK_TONES: { v: WatermarkTone; name: string }[] = [
+  { v: "white", name: "White" },
+  { v: "dark", name: "Dark" },
+  { v: "colour", name: "Colour" },
+]
+const DEFAULT_WATERMARK_OPACITY = 35
+const WATERMARK_WIDTH = 0.45
+
+/** A logo turned one colour (or left as it is) into a PNG for the watermark. */
+async function watermarkImage(src: string, tone: WatermarkTone, mask?: string): Promise<string> {
+  if (mask && tone !== "colour") {
+    // A prepared drawing: already one colour with its cut-outs — only tinted here.
+    const m = await loadImage(mask)
+    const scale = Math.min(1, 2600 / Math.max(1, m.naturalWidth))
+    const c = document.createElement("canvas")
+    c.width = Math.max(1, Math.round(m.naturalWidth * scale))
+    c.height = Math.max(1, Math.round(m.naturalHeight * scale))
+    const mctx = c.getContext("2d")
+    if (!mctx) throw new Error("Your browser couldn't draw the watermark.")
+    mctx.imageSmoothingQuality = "high"
+    mctx.drawImage(m, 0, 0, c.width, c.height)
+    mctx.globalCompositeOperation = "source-in"
+    mctx.fillStyle = tone === "white" ? "#ffffff" : "#0d1117"
+    mctx.fillRect(0, 0, c.width, c.height)
+    return c.toDataURL("image/png")
+  }
+  const img = await loadImage(src)
+  const scale = Math.min(1, 1600 / Math.max(1, img.naturalWidth))
+  const canvas = document.createElement("canvas")
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+  const ctx = canvas.getContext("2d")
+  if (!ctx) throw new Error("Your browser couldn't draw the watermark.")
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  if (tone !== "colour") {
+    // One colour, but the logo keeps its drawing: its white and pale grey details (the door and
+    // windows, the "DUBAI" letters, the gaps between shapes) become see-through cut-outs instead
+    // of being filled in, and every COLOURED part — dark or bright, gold and yellow included —
+    // turns solid (a bright gold dot is a shape, not a hole). The cut fades in, so it keeps
+    // smooth edges.
+    // Where two different colours of the logo touch (the pin's blue rim and its red body), a thin
+    // line is cut between them too, so each part keeps its outline once it is all one colour. Only
+    // clearly different hues of saturated colours count — a letter's soft grey edge never does.
+    const [cr, cg, cb] = tone === "white" ? [255, 255, 255] : [13, 17, 23]
+    const W = canvas.width
+    const H = canvas.height
+    const frame = ctx.getImageData(0, 0, W, H)
+    const d = frame.data
+    const src = new Uint8ClampedArray(d)
+    const lumAt = (i: number) => (0.2126 * src[i] + 0.7152 * src[i + 1] + 0.0722 * src[i + 2]) / 255
+    const r = Math.max(1, Math.round(Math.min(W, H) * WATERMARK_LINE))
+    const around = [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4
+        if (src[i + 3] === 0) continue
+        const a = hueSat(src[i], src[i + 1], src[i + 2])
+        const whiteness = smoothstep(WATERMARK_CUT_FROM, WATERMARK_CUT_TO, lumAt(i)) * (1 - smoothstep(WATERMARK_WHITE_SAT_FROM, WATERMARK_WHITE_SAT_TO, a.s))
+        let solid = 1 - whiteness
+        if (solid > 0 && src[i + 3] > 128) {
+          let apart = 0
+          if (a.s >= WATERMARK_MIN_SAT) {
+            for (const [dx, dy] of around) {
+              const nx = x + dx
+              const ny = y + dy
+              if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue
+              const j = (ny * W + nx) * 4
+              if (src[j + 3] < 128) continue
+              const b = hueSat(src[j], src[j + 1], src[j + 2])
+              if (b.s < WATERMARK_MIN_SAT) continue
+              const dh = Math.abs(a.h - b.h)
+              apart = Math.max(apart, dh > 180 ? 360 - dh : dh)
+            }
+          }
+          solid *= 1 - smoothstep(WATERMARK_HUE_FROM, WATERMARK_HUE_TO, apart)
+        }
+        d[i] = cr
+        d[i + 1] = cg
+        d[i + 2] = cb
+        d[i + 3] = Math.round(src[i + 3] * solid)
+      }
+    }
+    ctx.putImageData(frame, 0, 0)
+  }
+  return canvas.toDataURL("image/png")
+}
+
+// A cut-out is a pixel that is both BRIGHT (brightness 0–1 between CUT_FROM and CUT_TO, faded) and
+// PALE (saturation 0–1 below WHITE_SAT_FROM, faded out by WHITE_SAT_TO). Measured on our logos
+// (2026-12-11): the white details are saturation 0; the bright parts that are colours — the FHI
+// "i" dot's gold highlight (≈ 0.65), Global Partners' yellow globe tiles (0.5–1) — stay solid
+// (cutting them by brightness alone dented the dot and emptied the globe).
+const WATERMARK_CUT_FROM = 0.72
+const WATERMARK_CUT_TO = 0.8
+const WATERMARK_WHITE_SAT_FROM = 0.15
+const WATERMARK_WHITE_SAT_TO = 0.3
+// The line between two colours: half its width as a share of the logo's shorter side; how saturated
+// both colours must be (0–1) and how far apart their hues (degrees, faded between the two values).
+// Tested on all six logos (2026-12-11): it draws the Global Partners pin's rim and nothing on plain
+// letters or the globe's network.
+const WATERMARK_LINE = 0.009
+const WATERMARK_MIN_SAT = 0.35
+const WATERMARK_HUE_FROM = 35
+const WATERMARK_HUE_TO = 60
+
+/** Hue (0–360°) and saturation (0–1) of an RGB colour. */
+function hueSat(r: number, g: number, b: number) {
+  const max = Math.max(r, g, b)
+  const c = max - Math.min(r, g, b)
+  let h = 0
+  if (c) h = max === r ? ((g - b) / c + 6) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4
+  return { h: h * 60, s: max ? c / max : 0 }
+}
+
+const smoothstep = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+  return t * t * (3 - 2 * t)
 }
 
 // `pair`: the light and dark versions of one brand — only one of a pair can be on the picture;
@@ -61,6 +195,20 @@ const PRESET_LOGOS: { src: string; name: string; dark?: boolean; pair?: string }
   { src: "/logos/ad-branding/homes-ph-light.png", name: "Homes.ph (light)", dark: true, pair: "homesph" },
   { src: "/logos/ad-branding/rentsouq-ae.png", name: "Rentsouq.ae" },
 ]
+
+/** One per brand for the watermark (its colour comes from the tone, so the light twins aren't needed). */
+// `mask`: a prepared one-colour drawing of the logo used for White and Dark instead of the automatic
+// rule — for Filipinohomes the pin drawn like an outline icon (scripts/make-filipinohomes-watermark.mjs),
+// for Homes.ph a clean gap round the roof inside the "H" (scripts/make-homesph-watermark.mjs).
+const WATERMARK_MASKS: Record<string, string> = {
+  "/logos/ad-branding/filipinohomes-dark.png": "/logos/ad-branding/watermark/filipinohomes.png",
+  "/logos/ad-branding/homes-ph.png": "/logos/ad-branding/watermark/homes-ph.png",
+}
+const WATERMARK_LOGOS = PRESET_LOGOS.filter((p) => !p.dark).map((p) => ({
+  ...p,
+  name: p.name.replace(/ \((dark|light)\)$/, ""),
+  mask: WATERMARK_MASKS[p.src] as string | undefined,
+}))
 
 /** The other version (light ↔ dark) of a preset logo that is on the picture, if any. */
 const pairedOnMedia = <L extends { key: string }>(p: (typeof PRESET_LOGOS)[number], logos: L[]): L | undefined =>
@@ -494,6 +642,10 @@ export default function AdBrandingPage() {
   const logoStrip = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const conversion = useRef<Conversion | null>(null)
+  // The latest watermark redraw (an older one finishing late is ignored).
+  const watermarkReq = useRef(0)
+  // The watermark's colour, remembered for when it is put on.
+  const [watermarkTone, setWatermarkTone] = useState<WatermarkTone>("white")
   // Everything this page made with createObjectURL, revoked on leaving.
   const urls = useRef<Set<string>>(new Set())
 
@@ -693,7 +845,32 @@ export default function AdBrandingPage() {
       .catch(() => undefined)
   }
 
-  /** Snap to one of six spots (top or bottom row), keeping the margin from the edges. */
+  /**
+   * Put the watermark on (centred, under the other logos) or change its brand / colour in
+   * place, keeping its position, size and opacity. A slower redraw never overwrites a newer one.
+   */
+  const setWatermark = (base: string, tone: WatermarkTone) => {
+    const preset = WATERMARK_LOGOS.find((p) => p.src === base)
+    const name = `Watermark · ${preset?.name ?? "logo"}`
+    const req = ++watermarkReq.current
+    const id = logos.find((l) => l.key === WATERMARK_KEY)?.id ?? newId()
+    setError(null)
+    watermarkImage(base, tone, preset?.mask)
+      .then(async (src) => {
+        const img = await loadImage(src)
+        if (req !== watermarkReq.current) return
+        const aspect = img.naturalWidth / Math.max(1, img.naturalHeight)
+        setLogos((ls) =>
+          ls.some((l) => l.key === WATERMARK_KEY)
+            ? ls.map((l) => (l.key === WATERMARK_KEY ? { ...l, src, name, aspect, base, tone } : l))
+            : [{ id, key: WATERMARK_KEY, src, name, aspect, base, tone, x: 0.5, y: 0.5, w: WATERMARK_WIDTH, opacity: DEFAULT_WATERMARK_OPACITY }, ...ls],
+        )
+        setSelected(id)
+      })
+      .catch(() => setError("Could not draw the watermark."))
+  }
+
+  /** Snap to one of six spots (top or bottom row), keeping the margin from the edges — nine for the watermark. */
   const placeAt = (l: Logo, col: 0 | 1 | 2, row: 0 | 1 | 2) => {
     if (!media) return
     const ratio = media.w / media.h
@@ -769,8 +946,10 @@ export default function AdBrandingPage() {
     logos.forEach((l, i) => {
       const w = l.w * W
       const h = w / l.aspect
+      ctx.globalAlpha = l.opacity !== undefined ? clamp(l.opacity, 0, 100) / 100 : 1
       ctx.drawImage(imgs[i], l.x * W - w / 2, l.y * H - h / 2, w, h)
     })
+    ctx.globalAlpha = 1
   }
 
   const savePhoto = async (m: Media) => {
@@ -1038,7 +1217,7 @@ export default function AdBrandingPage() {
                     }}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={l.src} alt={l.name} draggable={false} className="block h-full w-full" />
+                    <img src={l.src} alt={l.name} draggable={false} className="block h-full w-full" style={l.opacity !== undefined ? { opacity: l.opacity / 100 } : undefined} />
                     {active && (
                       <span
                         onPointerDown={(e) => startResize(e, l)}
@@ -1249,6 +1428,57 @@ export default function AdBrandingPage() {
             </div>
           </div>
 
+          <div>
+            <p className={label}>Add a watermark</p>
+            <div className="grid grid-cols-3 gap-2">
+              {WATERMARK_LOGOS.map((p) => {
+                const wm = logos.find((l) => l.key === WATERMARK_KEY)
+                const on = wm?.base === p.src
+                return (
+                  <button
+                    key={p.src}
+                    type="button"
+                    disabled={!media || busy}
+                    onClick={() => (on && wm ? setSelected(wm.id) : setWatermark(p.src, wm?.tone ?? watermarkTone))}
+                    aria-pressed={on}
+                    title={on ? `${p.name} — the watermark now` : wm ? `Change the watermark to ${p.name}` : `${p.name} as a watermark`}
+                    className={`relative flex h-12 items-center justify-center border p-1.5 transition-colors hover:border-[#001f3f] disabled:cursor-not-allowed disabled:opacity-40 ${on ? "border-[#d6b357]" : "border-[#e5e8ec]"} bg-white`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.src} alt={p.name} className="max-h-full max-w-full object-contain opacity-50" />
+                    {on && (
+                      <span className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center bg-[#d6b357]">
+                        <Check className="h-3 w-3 text-[#001f3f]" />
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-2 flex" role="group" aria-label="Watermark colour">
+              {WATERMARK_TONES.map(({ v, name }) => {
+                const wm = logos.find((l) => l.key === WATERMARK_KEY)
+                const on = (wm?.tone ?? watermarkTone) === v
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={on}
+                    onClick={() => {
+                      setWatermarkTone(v)
+                      if (wm?.base && wm.tone !== v) setWatermark(wm.base, v)
+                    }}
+                    className={`h-8 flex-1 border text-xs font-semibold disabled:opacity-40 ${on ? "border-[#001f3f] bg-[#001f3f] text-white" : "border-[#e5e8ec] text-[#374151] hover:border-[#001f3f]"}`}
+                  >
+                    {name}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-[#6b7280]">Placed in the centre and see-through, under the other logos. Change its size and how strong it is below.</p>
+          </div>
+
           {logos.length > 0 && (
             <div>
               <p className={label}>Logos on the {noun}</p>
@@ -1281,7 +1511,7 @@ export default function AdBrandingPage() {
                 <div className="shrink-0">
                   <p className="mb-1 text-xs font-bold text-[#374151]">Position</p>
                   <div className="grid w-[108px] grid-cols-3 gap-1">
-                    {([0, 2] as const).flatMap((row) =>
+                    {(sel.key === WATERMARK_KEY ? ([0, 1, 2] as const) : ([0, 2] as const)).flatMap((row) =>
                       ([0, 1, 2] as const).map((col) => (
                         <button
                           key={`${row}${col}`}
@@ -1300,6 +1530,9 @@ export default function AdBrandingPage() {
                   <Slider label="Size" value={Math.round(sel.w * 100)} min={3} max={100} unit="%" onChange={(v) => update(sel.id, { w: v / 100 })} />
                   {sel.outline !== undefined && (
                     <Slider label="Outline" value={sel.outline} min={0} max={200} unit="%" onChange={(v) => setOutline(sel, v)} />
+                  )}
+                  {sel.opacity !== undefined && (
+                    <Slider label="Opacity" value={sel.opacity} min={5} max={100} unit="%" onChange={(v) => update(sel.id, { opacity: v })} />
                   )}
                 </div>
               </div>
