@@ -403,6 +403,15 @@ export const ROLES_EVENT_MANAGERS: readonly AppRoleId[] = ["super_admin", "admin
  */
 export const ROLES_EVENT_OWNERS: readonly AppRoleId[] = ["agent", "global_partner", "team_leader", "unit_manager"]
 
+/**
+ * Who manage their TEAM's events (boss 2026-12-11): a team secretary sees and
+ * manages every event owned by someone in their team — its subteams included,
+ * their latest active membership, the same team rule as Team Sales. They don't
+ * create events (an event belongs to the agent who runs it) and not in a team
+ * means no events. Not offered Claude's event tools (lib/oauth eventsScopeAllowed).
+ */
+export const ROLES_EVENT_TEAM: readonly AppRoleId[] = ["team_secretary"]
+
 /** Who may use the standalone Reels Maker: admin staff, the sales pipeline, and members. */
 export const ROLES_REELS_MAKER: readonly AppRoleId[] = ["super_admin", "admin", "agent", "global_partner", "team_leader", "unit_manager", "member"]
 
@@ -418,11 +427,12 @@ export const ROLES_POSTER_MAKER: readonly AppRoleId[] = ["super_admin", "admin",
 export const ROLES_PROJECT_STUDIO_VIEWERS: readonly AppRoleId[] = ["agent", "global_partner", "team_leader", "unit_manager", "member"]
 
 /**
- * Ad Branding (logos + the ad permit on a photo or video, all in the browser),
- * inside Agent Resource — so exactly the roles that have Agent Resource (admin
- * staff + the sales ladder + global partners; see sidebar-config.ts).
+ * Ad Branding (logos + the ad permit on a photo or video, all in the browser):
+ * inside Agent Resource for admin staff, the sales ladder and global partners,
+ * and a direct sidebar link for team secretaries (boss 2026-12-11; see
+ * sidebar-config.ts).
  */
-export const ROLES_AD_BRANDING: readonly AppRoleId[] = ["super_admin", "admin", "team_leader", "unit_manager", "agent", "global_partner"]
+export const ROLES_AD_BRANDING: readonly AppRoleId[] = ["super_admin", "admin", "team_leader", "unit_manager", "agent", "global_partner", "team_secretary"]
 
 /** Who may use the Website Builder (personal agent-site editor): admin staff + the sales pipeline. */
 export const ROLES_WEBSITE_BUILDER: readonly AppRoleId[] = ["super_admin", "admin", "agent", "global_partner", "team_leader", "unit_manager"]
@@ -475,6 +485,11 @@ export function canManageEvents(role: string | null | undefined): boolean {
 /** Only their own events, on their own website (see ROLES_EVENT_OWNERS). */
 export function canManageOwnEvents(role: string | null | undefined): boolean {
   return roleInList(role, ROLES_EVENT_OWNERS)
+}
+
+/** Their team's events (see ROLES_EVENT_TEAM) — kept out of canUseEventsArea, which also gates Claude's event tools. */
+export function canManageTeamEvents(role: string | null | undefined): boolean {
+  return roleInList(role, ROLES_EVENT_TEAM)
 }
 
 /** The dashboard Events area at all — admins for everything, owners for theirs. */

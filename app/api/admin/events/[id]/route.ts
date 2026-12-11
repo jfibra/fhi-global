@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { after } from "next/server"
 import { revalidatePath } from "next/cache"
 import { createAdminSupabase } from "@/lib/admin-supabase"
-import { agentWebsite, requireEventAccess } from "@/lib/events/access"
+import { agentWebsite, requireEventAccess, scopeEventQuery, inEventScope } from "@/lib/events/access"
 import { eventPublicPath } from "@/lib/events/paths"
 import { sanitizeEventInput } from "@/lib/events/validate"
 import { updateEvent } from "@/lib/events/write"
@@ -70,7 +70,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     .select("id, title, slug, agent_id, show_on_website")
     .eq("id", id)
     .is("deleted_at", null)
-  if (g.scope.kind === "own") existingQuery = existingQuery.eq("agent_id", g.scope.agentId)
+  existingQuery = scopeEventQuery(existingQuery, g.scope)
   const { data: existing, error: fetchErr } = await existingQuery.maybeSingle<{
     id: string
     title: string
@@ -80,7 +80,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   }>()
 
   if (fetchErr) return NextResponse.json({ error: "Failed to delete event" }, { status: 500 })
-  if (!existing) return NextResponse.json({ error: "Event not found" }, { status: 404 })
+  if (!existing || !inEventScope(existing.agent_id, g.scope)) return NextResponse.json({ error: "Event not found" }, { status: 404 })
 
   const { error } = await admin
     .from("events")

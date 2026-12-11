@@ -3,7 +3,7 @@ import "server-only"
 import { after } from "next/server"
 import { revalidatePath } from "next/cache"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { agentWebsite, placementIssue, type EventScope } from "@/lib/events/access"
+import { agentWebsite, placementIssue, scopeEventQuery, inEventScope, type EventScope } from "@/lib/events/access"
 import { eventPublicPath } from "@/lib/events/paths"
 import { POSTER_DRAWN_FIELDS, isAutoPosterUrl } from "@/lib/events/poster-url"
 import type { sanitizeEventInput } from "@/lib/events/validate"
@@ -149,11 +149,11 @@ export async function updateEvent(
     .select("id, slug, agent_id, title, description, brand, image_url, venue, status, event_date, event_days, day_times, day_pax, registration_open, registration_fields, certificate, video_url, show_on_main, show_on_website, venue_lat, venue_lng, venue_place_id")
     .eq("id", id)
     .is("deleted_at", null)
-  if (scope.kind === "own") existingQuery = existingQuery.eq("agent_id", scope.agentId)
+  existingQuery = scopeEventQuery(existingQuery, scope)
   const { data: existing, error: fetchErr } = await existingQuery.maybeSingle<ExistingEvent & { slug: string | null; agent_id: string | null }>()
 
   if (fetchErr) return { ok: false, status: 500, error: "Failed to update event" }
-  if (!existing) return { ok: false, status: 404, error: "Event not found" }
+  if (!existing || !inEventScope(existing.agent_id, scope)) return { ok: false, status: 404, error: "Event not found" }
 
   // Where an agent's event appears is the agent's choice since 074 (admins can
   // change it too) — checked as the pair it ends up as. Company events are

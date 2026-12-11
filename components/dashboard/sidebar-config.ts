@@ -155,7 +155,8 @@ const VIDEOS: NavEntry = { icon: MonitorPlay, label: "Videos", to: "videos" }
 // gated by SUB_PATH_ROLES["owner-documents"] in lib/auth.ts.
 // Ad Branding: logos + the ad permit on an agent's own photo or video, all in
 // the browser, nothing uploaded (features/dashboard/ad-branding). Lives inside
-// Agent Resource — a role without Agent Resource has no Ad Branding.
+// Agent Resource; team secretaries, who have no Agent Resource, get it as a
+// direct sidebar link ({base}/ad-branding).
 const AD_BRANDING: NavEntry = { icon: Stamp, label: "Ad Branding", to: "ad-branding" }
 const OWNER_DOCUMENTS: NavEntry = { icon: FileSignature, label: "Owner Documents", to: "owner-documents" }
 
@@ -391,6 +392,10 @@ const SECRETARY_NAV: RoleNavEntry[] = [
   VIDEOS,
 ]
 
+/** team_secretary — the secretary list plus their team's events (ROLES_EVENT_TEAM) and, below
+ *  Videos, Ad Branding as a direct link (they have no Agent Resource hub; ROLES_AD_BRANDING). */
+const TEAM_SECRETARY_NAV: RoleNavEntry[] = [OVERVIEW, SALES_REPORTS, EVENTS, ...SECRETARY_NAV.slice(2), AD_BRANDING]
+
 /** Signed-up public users: browse, plus the self-serve tools. */
 const MEMBER_NAV: RoleNavEntry[] = [
   OVERVIEW,
@@ -434,7 +439,7 @@ const ROLE_NAV: Record<AppRoleId, RoleNavEntry[]> = {
   unit_manager:   salesPipelineNav({ projects: true, teamSales: true, openData: true, documents: true }),
   agent:          salesPipelineNav({ projects: true, openData: true, documents: true, assistant: true }),
   secretary:      SECRETARY_NAV,
-  team_secretary: SECRETARY_NAV,
+  team_secretary: TEAM_SECRETARY_NAV,
   member:         MEMBER_NAV,
   // Agents abroad: the agent sidebar, verbatim (the leaderboard is an overview
   // component, not a nav item — see GlobalPartnerOverview).

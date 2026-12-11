@@ -10,6 +10,9 @@
  *     the agent chooses (074): fhiglobal.ae/events, their website, or both.
  *     No website yet → fhiglobal.ae only, with a nudge to build one; otherwise
  *     a guide to where the events go, with the website link + QR to share.
+ *   · team — team secretaries: every event of someone in their team
+ *     (subteams included), labelled with whose it is; they edit, publish and
+ *     handle registrations, but don't create events (ROLES_EVENT_TEAM).
  * Every event carries its publicPath, so View, the flyer QR and sharing all
  * point at the right page.
  */
@@ -215,12 +218,18 @@ export function EventsClient({
   website = null,
   websiteBuilderHref = "",
 }: {
-  scope: "all" | "own"
+  scope: "all" | "own" | "team"
   /** "own" only: the agent's website, or null when they haven't built one. */
   website?: { slug: string; isPublished: boolean } | null
   websiteBuilderHref?: string
 }) {
   const own = scope === "own"
+  // A team secretary: the team's events, each labelled with whose it is (like the
+  // admin view) — they manage them but don't create events.
+  const team = scope === "team"
+  const canCreate = !team
+  // The secretary's team from the list response (null = in no team yet); undefined until loaded.
+  const [teamInfo, setTeamInfo] = useState<{ name: string | null } | null | undefined>(undefined)
   const [events, setEvents] = useState<AdminEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -350,9 +359,14 @@ export function EventsClient({
     setError(null)
     try {
       const res = await fetch("/api/admin/events", { cache: "no-store" })
-      if (!res.ok) throw new Error("failed")
-      const data = (await res.json()) as { events?: AdminEvent[] }
+      if (!res.ok) {
+        // Say what the server said (e.g. the team couldn't be read), not just "failed".
+        const body = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(body.error ? `${body.error} (${res.status})` : `Error ${res.status}`)
+      }
+      const data = (await res.json()) as { events?: AdminEvent[]; team?: { name: string | null } | null }
       setEvents(data.events ?? [])
+      if ("team" in data) setTeamInfo(data.team ?? null)
       // A link straight to one event's registrations (the admin bell).
       const wanted = new URLSearchParams(window.location.search).get("registrations")
       const hit = wanted ? (data.events ?? []).find((e) => e.id === wanted) : null
@@ -362,8 +376,8 @@ export function EventsClient({
       const editHit = toEdit ? (data.events ?? []).find((e) => e.id === toEdit) : null
       deepLinkEditDone.current = true
       if (editHit) setDeepLinkEdit(editHit)
-    } catch {
-      setError("Couldn't load events — refresh to try again.")
+    } catch (e) {
+      setError(`Couldn't load events — refresh to try again.${e instanceof Error && e.message !== "Failed to fetch" ? ` ${e.message}` : ""}`)
     } finally {
       setLoading(false)
     }
@@ -863,10 +877,15 @@ export function EventsClient({
           <div>
             <h1 className="font-['Outfit'] text-2xl font-bold text-[#0d1117] flex items-center gap-2">
               <CalendarDays className="w-6 h-6 text-[#001f3f]" />
-              {own ? "My Events" : "Events"}
+              {own ? "My Events" : team ? (teamInfo?.name ? `${teamInfo.name} — Events` : "Team Events") : "Events"}
             </h1>
             <p className="text-sm text-[#6b7280] mt-1">
-              {own ? (
+              {team ? (
+                <>
+                  Every event run by someone in your team, subteams included: edit them, publish them, share their
+                  flyer and see who signed up. New events are created by the agent who runs them.
+                </>
+              ) : own ? (
                 <>
                   Create events for your clients, share a flyer with its registration QR, and see who signed
                   up. Each event appears where you choose — <strong className="text-[#374151]">fhiglobal.ae/events</strong>,{" "}
@@ -890,14 +909,16 @@ export function EventsClient({
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#001f3f] text-white text-sm font-bold hover:bg-[#00356b] transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              New event
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#001f3f] text-white text-sm font-bold hover:bg-[#00356b] transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                New event
+              </button>
+            )}
           </div>
         </div>
 
@@ -923,13 +944,19 @@ export function EventsClient({
         ) : events.length === 0 ? (
           <div className="border border-[#e8eaed] bg-white p-12 text-center">
             <p className="text-[#6b7280] mb-4">
-              {own
-                ? `You haven't created an event yet — publish one and it appears on fhiglobal.ae/events${website ? ", your website, or both" : ""}.`
-                : "No events yet."}
+              {team
+                ? teamInfo === null
+                  ? "You're not in a team yet. Once an admin adds you to one, your team's events show here."
+                  : "Nobody in your team has created an event yet. When they do, it shows here."
+                : own
+                  ? `You haven't created an event yet — publish one and it appears on fhiglobal.ae/events${website ? ", your website, or both" : ""}.`
+                  : "No events yet."}
             </p>
-            <button type="button" onClick={openCreate} className="text-sm font-semibold text-[#001f3f] hover:underline">
-              Create your first event
-            </button>
+            {canCreate && (
+              <button type="button" onClick={openCreate} className="text-sm font-semibold text-[#001f3f] hover:underline">
+                Create your first event
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">

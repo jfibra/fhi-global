@@ -57,9 +57,10 @@ const SUB_PATH_ROLES: Record<string, readonly string[]> = {
   users: ["super_admin", "admin"],
   teams: ["super_admin", "admin"],
   developers: ["super_admin", "admin", "editor"],
-  // Admin staff manage every event; Website Builder users only their own
-  // (keep in sync with ROLES_EVENT_MANAGERS + ROLES_EVENT_OWNERS in app-roles.ts).
-  events: ["super_admin", "admin", "agent", "global_partner", "team_leader", "unit_manager"],
+  // Admin staff manage every event; Website Builder users only their own; team
+  // secretaries their team's (keep in sync with ROLES_EVENT_MANAGERS +
+  // ROLES_EVENT_OWNERS + ROLES_EVENT_TEAM in app-roles.ts).
+  events: ["super_admin", "admin", "agent", "global_partner", "team_leader", "unit_manager", "team_secretary"],
   // The admin Calendar (features/dashboard/calendar) — every dated thing on one page.
   calendar: ["super_admin", "admin"],
   // The external API page (features/dashboard/api): admin path, and the page itself keeps it to API_PAGE_OWNERS.

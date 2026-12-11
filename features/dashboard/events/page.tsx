@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { getDashboardRouteByRole, isInactiveProfile } from "@/lib/auth"
-import { canManageEvents, canUseEventsArea } from "@/lib/app-roles"
+import { canManageEvents, canManageTeamEvents, canUseEventsArea } from "@/lib/app-roles"
 import { getSessionIdentity } from "@/lib/server-identity"
 import { createAdminSupabase } from "@/lib/admin-supabase"
 import { agentWebsite } from "@/lib/events/access"
@@ -16,7 +16,11 @@ export default async function EventsAdminPage() {
   if (isInactiveProfile(profile)) redirect("/account-inactive")
 
   // Admin staff manage every event (company + agents'); Website Builder users
-  // only their own, which appear on their website (see ROLES_EVENT_OWNERS).
+  // only their own, which appear on their website (see ROLES_EVENT_OWNERS);
+  // team secretaries their team's (ROLES_EVENT_TEAM — the API decides which).
+  if (canManageTeamEvents(profile.role)) {
+    return <EventsClient scope="team" />
+  }
   if (!canUseEventsArea(profile.role)) {
     redirect("/dashboard")
   }

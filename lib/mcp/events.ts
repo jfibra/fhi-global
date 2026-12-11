@@ -858,6 +858,9 @@ type ToolResult = ReturnType<typeof reply>
 function cardExtras(payload: unknown, w: EventWriter): Record<string, unknown> | undefined {
   const ev = (payload as { event?: { id?: unknown; can_change_here?: unknown } } | null)?.event
   if (!ev || typeof ev.id !== "string" || ev.can_change_here !== true || !w.actor.id) return undefined
+  // Claude's event tools act as admin staff or an event's owner only — a team secretary's
+  // scope never reaches here (not offered the tools), and gets no upload link if it did.
+  if (w.scope.kind === "team") return undefined
   const ticket = signCoverTicket({ eventId: ev.id, actorId: w.actor.id, scope: w.scope.kind })
   return ticket ? { add_photo: { url: `${w.origin}/api/events/cover?t=${ticket.token}`, expires: ticket.expires } } : undefined
 }
