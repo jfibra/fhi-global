@@ -18,8 +18,10 @@ const inputCls =
  * /developers-login — username + password sign-in for developer partners
  * (accessed by URL; not linked publicly). Mirrors the staff sign-in shell but
  * keys on a username instead of an email. Left form panel; right Dubai backdrop.
+ * `nextRedirect` is the Claude sign-in's consent page (/oauth/authorize…) when
+ * that is what sent the developer here; the action goes back to it.
  */
-export function DeveloperLoginUI() {
+export function DeveloperLoginUI({ nextRedirect }: { nextRedirect?: string }) {
   const [showPassword, setShowPassword] = useState(false);
   const [state, formAction, pending] = useActionState(
     developerLoginAction,
@@ -62,6 +64,7 @@ export function DeveloperLoginUI() {
           </div>
 
           <form action={formAction} className="space-y-4">
+            {nextRedirect ? <input type="hidden" name="next" value={nextRedirect} /> : null}
             <div className="relative">
               <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9ca3af] pointer-events-none" />
               <input

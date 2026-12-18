@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createAdminSupabase } from "@/lib/admin-supabase"
 import { logAuditEvent, requestContextFromRequest } from "@/lib/audit-log"
-import { OAUTH_SCOPE_EVENTS, clientSecretOk, consumeCode, createGrant, issueTokens, pkceMatches, refreshTokens, resolveClient, scopeHas } from "@/lib/oauth/server"
+import { OAUTH_SCOPE_EVENTS, OAUTH_SCOPE_PROJECTS, clientSecretOk, consumeCode, createGrant, issueTokens, pkceMatches, refreshTokens, resolveClient, scopeHas } from "@/lib/oauth/server"
 import { allowRequest, clientIp } from "@/lib/rate-limit"
 
 /**
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
         subjectType: "oauth_grant",
         subjectId: grantId,
         subjectLabel: client.client_name ?? "Claude",
-        description: `${who?.fullname ?? "A member"} connected ${client.client_name ?? "Claude"} to their FHI account${scopeHas(row.scope, OAUTH_SCOPE_EVENTS) ? " and allowed it to create and publish events" : ""}`,
+        description: `${who?.fullname ?? "A member"} connected ${client.client_name ?? "Claude"} to their FHI account${scopeHas(row.scope, OAUTH_SCOPE_EVENTS) ? " and allowed it to create and publish events" : scopeHas(row.scope, OAUTH_SCOPE_PROJECTS) ? " and allowed it to add, change and publish their company's projects" : ""}`,
         ...requestContextFromRequest(req),
       })
       return NextResponse.json(tokens, { headers: NO_STORE })

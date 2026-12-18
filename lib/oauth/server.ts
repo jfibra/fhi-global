@@ -3,7 +3,7 @@ import "server-only"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import type { NextRequest } from "next/server"
 import { createAdminSupabase } from "@/lib/admin-supabase"
-import { ROLES_ADMIN_STAFF, ROLES_AGENT_ASSISTANT, canManageEvents, canUseEventsArea, isAdminStaffRole, roleInList } from "@/lib/app-roles"
+import { ROLES_ADMIN_STAFF, ROLES_AGENT_ASSISTANT, canManageEvents, canUseEventsArea, isAdminStaffRole, isDeveloperRole, roleInList } from "@/lib/app-roles"
 import { SITE_URL } from "@/lib/seo"
 
 /**
@@ -32,7 +32,14 @@ export const OAUTH_SCOPE = "fhi:read"
  * connection made before it existed stays reading-only until it is added again.
  */
 export const OAUTH_SCOPE_EVENTS = "fhi:events"
-export const OAUTH_SCOPES: readonly string[] = [OAUTH_SCOPE, OAUTH_SCOPE_EVENTS]
+/**
+ * Add and change the projects of the person's OWN developer company from
+ * Claude (2026-12-18, lib/mcp/developer.ts). Offered only to a developer
+ * partner account, on the same ticked box, and stored on the grant like
+ * the events permission. A role is offered one of the two, never both.
+ */
+export const OAUTH_SCOPE_PROJECTS = "fhi:projects"
+export const OAUTH_SCOPES: readonly string[] = [OAUTH_SCOPE, OAUTH_SCOPE_EVENTS, OAUTH_SCOPE_PROJECTS]
 export const MCP_ME_PATH = "/api/mcp/me"
 export const CONSENT_PATH = "/oauth/authorize"
 
@@ -40,8 +47,11 @@ const ACCESS_TTL_S = 60 * 60
 const REFRESH_TTL_S = 90 * 24 * 60 * 60
 const CODE_TTL_S = 10 * 60
 
-/** Who may sign in: the roles the agent FHI Assistant serves, plus admin staff (who get the admin tools). */
-export const MCP_SIGN_IN_ROLES: readonly string[] = [...ROLES_AGENT_ASSISTANT, ...ROLES_ADMIN_STAFF]
+/**
+ * Who may sign in: the roles the agent FHI Assistant serves, admin staff (who get the admin tools) and, since
+ * 2026-12-18, developer partner accounts (their own company and projects, lib/mcp/developer.ts).
+ */
+export const MCP_SIGN_IN_ROLES: readonly string[] = [...ROLES_AGENT_ASSISTANT, ...ROLES_ADMIN_STAFF, "developer"]
 export const mcpSignInAllowed = (role: string | null | undefined) => roleInList(role, MCP_SIGN_IN_ROLES)
 
 /** May this role be offered the events permission? The dashboard's own rule: admin staff, and the roles that run their own events. */
@@ -51,20 +61,65 @@ export const eventsScopeAllowed = (role: string | null | undefined) => canUseEve
 export const eventsScopeLabel = (role: string | null | undefined) =>
   canManageEvents(role) ? "Create, change and publish company events" : "Create, change and publish your own events"
 
+/** May this role be offered the projects permission? A developer partner account, for its own company. */
+export const projectsScopeAllowed = (role: string | null | undefined) => isDeveloperRole(role)
+
+/** The one permission that writes, in the consent screen's words — or null for a role that only reads. */
+export type WriteOffer = {
+  /** The ticked box. */
+  label: string
+  /** The small print under it. */
+  note: string
+  /** Ends "Allow Claude to read your FHI data and …?" */
+  headline: string
+  /** Starts "Apart from …, nothing is written to FHI." */
+  apart: string
+}
+
+export function writeOffer(role: string | null | undefined): WriteOffer | null {
+  if (projectsScopeAllowed(role)) {
+    return {
+      label: "Add, change and publish your company's projects",
+      note: "Every new project starts as a draft, and it goes live only when you ask for it. Nothing can be deleted.",
+      headline: "manage your projects",
+      apart: "your projects",
+    }
+  }
+  if (eventsScopeAllowed(role)) {
+    return {
+      label: eventsScopeLabel(role),
+      note: "Every event starts as a draft, and it goes live only when you ask for it. Nothing can be deleted.",
+      headline: "manage events",
+      apart: "events",
+    }
+  }
+  return null
+}
+
 /** Does a stored scope string ("fhi:read fhi:events") hold this permission? */
 export const scopeHas = (scope: string | null | undefined, one: string) => (scope ?? "").split(/\s+/).includes(one)
 
 /**
- * What a sign-in is granted: reading always; events only for a role that
- * may have it AND when the person ticked it on the consent screen. Decided
- * here from the role and the person's choice — never from what the app asked for.
+ * What a sign-in is granted: reading always; the role's own writing
+ * permission (events, or a developer's projects) only when the person left
+ * the box ticked on the consent screen. Decided here from the role and the
+ * person's choice — never from what the app asked for.
  */
-export function grantedScope(role: string | null | undefined, wantsEvents: boolean): string {
-  return wantsEvents && eventsScopeAllowed(role) ? `${OAUTH_SCOPE} ${OAUTH_SCOPE_EVENTS}` : OAUTH_SCOPE
+export function grantedScope(role: string | null | undefined, wantsWrite: boolean): string {
+  if (!wantsWrite) return OAUTH_SCOPE
+  if (projectsScopeAllowed(role)) return `${OAUTH_SCOPE} ${OAUTH_SCOPE_PROJECTS}`
+  return eventsScopeAllowed(role) ? `${OAUTH_SCOPE} ${OAUTH_SCOPE_EVENTS}` : OAUTH_SCOPE
 }
 
 /** What the consent screen lists for a role — the plain words, matching the tools the person then gets. */
 export function consentItems(role: string | null | undefined): string[] {
+  if (isDeveloperRole(role)) {
+    return [
+      "Your company profile, as FHI shows it",
+      "Your projects, live and draft: details, prices, the unit table, photos, amenities and how many times each page was viewed",
+      "What each project is still missing",
+    ]
+  }
   if (isAdminStaffRole(role)) {
     return [
       "Everything the admin FHI Assistant can read: company sales, the pipeline, accounts, teams, leads, listings, clients, reviews, tickets, purchases, the activity log",

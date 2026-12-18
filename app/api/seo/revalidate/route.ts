@@ -8,6 +8,7 @@ import { SITE_URL } from "@/lib/seo"
 import { submitToIndexNow } from "@/lib/indexnow"
 import { allowRequest } from "@/lib/rate-limit"
 import { moveDeveloperPages } from "@/lib/developer-move"
+import { SEO_NOW as NOW, expireCatalogueTags, projectSeoState } from "@/lib/seo-purge"
 
 // Publish-time SEO hook. Project, developer, and agent-listing writes all
 // happen client-side through the browser Supabase client, so nothing
@@ -30,27 +31,13 @@ type Kind = "project" | "developer" | "agent-listing"
 
 const KINDS: Kind[] = ["project", "developer", "agent-listing"]
 
-// Tags the cached lists are stored under. { expire: 0 } = gone at once; the
-// default stale-while-revalidate profile would serve the old list to the next visitor.
-const NOW = { expire: 0 } as const
-
 const abs = (path: string) => `${SITE_URL.replace(/\/$/, "")}${path}`
 
 // A slug as the site writes them. `fromSlug` comes from the client, so it is held to the same shape before it
 // becomes a path.
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-/** Every cache that carries a project card or a developer's name/logo/counts. */
-function expireCatalogueTags() {
-  revalidateTag("projects", NOW) // the /projects grid + facets, llms.txt
-  revalidateTag("home", NOW) // featured / hero rows
-  revalidateTag("developers", NOW) // the /developers directory (project counts + map pins)
-  // /buy and /rent keep their project cards under this tag (120 s); without dropping it an unpublished
-  // project would stay linked from the indexable ?page=N pages.
-  revalidateTag("buy-projects", NOW)
-  // …and their agent-listing cards embed the project's price, photos and live flags (also 120 s).
-  revalidateTag("agent-listings", NOW)
-}
+// The cached lists' tags, and which pages a project owns: lib/seo-purge.ts (shared with the server-side project save).
 
 export async function POST(req: NextRequest) {
   const session = await requireActiveSession()
@@ -101,30 +88,15 @@ export async function POST(req: NextRequest) {
   const purgeOnly: string[] = []
 
   if (kind === "project") {
-    // Service role: a soft-deleted or unpublished project is exactly the row
-    // whose removal has to be announced, and the browser session may not see it.
-    const { data } = await createAdminSupabase()
-      .from("projects")
-      .select("slug, developer_id, is_published, is_active, deleted_at, developers(slug)")
-      .eq("id", id)
-      .maybeSingle()
-    if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 })
+    const state = await projectSeoState(createAdminSupabase(), id, fromSlug)
+    if (!state) return NextResponse.json({ error: "Not found" }, { status: 404 })
     // A developer-portal user may only touch their own company's projects.
-    if (!contentManager && String(data.developer_id ?? "") !== ownDeveloperId) {
+    if (!contentManager && state.developerId !== ownDeveloperId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-    const dev = (data.developers as unknown as { slug: string | null } | null)?.slug
-    if (data.slug && dev) {
-      paths.push(`/${dev}/${data.slug}`)
-      // The developer's own page lists its projects.
-      paths.push(`/${dev}`)
-      // A rename: the old address 404s now — purge it and announce it as gone along with the new one.
-      if (fromSlug && fromSlug !== data.slug) paths.push(`/${dev}/${fromSlug}`)
-      isPublic = Boolean(data.is_published && data.is_active && !data.deleted_at)
-    }
-    // A soft delete leaves the publish flags as they were, so the row tells whether the page was online:
-    // deleting a draft is purged but never announced.
-    if (data.deleted_at && data.is_published && data.is_active) removed = true
+    paths.push(...state.paths)
+    isPublic = state.isPublic
+    if (state.deletedWhileLive) removed = true
   } else if (kind === "developer") {
     const { data } = await createAdminSupabase()
       .from("developers")

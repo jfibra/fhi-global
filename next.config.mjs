@@ -247,6 +247,8 @@ const nextConfig = {
     "/api/mcp/me": SHARP_LINUX_LIBS,
     "/api/admin/events": SHARP_LINUX_LIBS,
     "/api/events/cover": SHARP_LINUX_LIBS,
+    // The project card's Add photos upload (a developer's Claude, lib/mcp/developer.ts) re-encodes each picture with sharp.
+    "/api/projects/photos": SHARP_LINUX_LIBS,
   },
   // Loaded from node_modules at run time instead of bundled: @napi-rs/canvas is
   // a native addon, and pdf.js finds it, and its own data files, relative to

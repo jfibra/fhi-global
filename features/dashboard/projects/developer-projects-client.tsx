@@ -285,6 +285,19 @@ export function DeveloperProjectsClient({
     setSelected(data)
   }
 
+  // A link straight to one project (?project=<id>) — what Claude's project tools hand the developer as
+  // "open in dashboard" (lib/mcp/developer.ts). Once, and only a project of this company.
+  const deepLinkDone = useRef(false)
+  useEffect(() => {
+    if (!developerId || deepLinkDone.current) return
+    deepLinkDone.current = true
+    const wanted = Number(new URLSearchParams(window.location.search).get("project"))
+    if (!Number.isInteger(wanted) || wanted <= 0) return
+    void fetchProject(wanted).then(({ data }) => {
+      if (data && data.developer_id === developerId) setSelected(data)
+    })
+  }, [developerId])
+
   const refreshSelected = async () => {
     if (!selected) return
     const { data } = await fetchProject(selected.id)

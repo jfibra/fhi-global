@@ -91,6 +91,16 @@ export function StaffLoginUI({ nextRedirect }: { nextRedirect?: string }) {
               )}
             </button>
           </form>
+
+          {/* Sent here by the Claude sign-in (/oauth/authorize): a developer partner signs in with a username on their own page. */}
+          {nextRedirect?.startsWith("/oauth/authorize") ? (
+            <p className="mt-5 text-left text-[13.5px] text-[#4b5563]">
+              Developer partner?{" "}
+              <Link href={`/developers-login?next=${encodeURIComponent(nextRedirect)}`} className="font-semibold text-[#001f3f] underline underline-offset-2 hover:text-[#002952]">
+                Sign in with your username
+              </Link>
+            </p>
+          ) : null}
         </div>
       </div>
 

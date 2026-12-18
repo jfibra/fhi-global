@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { ROLES_AGENT_ASSISTANT, roleInList, roleToLabel } from "@/lib/app-roles"
+import { ROLES_AGENT_ASSISTANT, isDeveloperRole, roleInList, roleToLabel } from "@/lib/app-roles"
 import { getProfileByUserId, isInactiveProfile } from "@/lib/auth"
-import { CONSENT_PATH, checkAuthorizeRequest, clientDisplayName, consentItems, eventsScopeAllowed, eventsScopeLabel, mcpSignInAllowed } from "@/lib/oauth/server"
+import { CONSENT_PATH, checkAuthorizeRequest, clientDisplayName, consentItems, mcpSignInAllowed, writeOffer } from "@/lib/oauth/server"
 import { createClient, hasServerSupabaseEnv } from "@/lib/supabase/server"
 import { ConsentUI, ConsentShell } from "./consent-ui"
 
@@ -15,7 +15,10 @@ import { ConsentUI, ConsentShell } from "./consent-ui"
  * address to go to. A role that runs events is also offered a ticked box
  * (2026-11-27) — "Create, change and publish company events" for admin
  * staff, "…your own events" for agents and team leaders — the only
- * permission that writes.
+ * permission that writes. A developer partner account (2026-12-18) is
+ * offered "Add, change and publish your company's projects" on the same box
+ * (writeOffer in lib/oauth/server.ts); it reaches the staff sign-in like
+ * everyone, which links on to the developer login with the same `next`.
  */
 
 export const dynamic = "force-dynamic"
@@ -60,9 +63,8 @@ export default async function AuthorizePage({ searchParams }: { searchParams?: P
       name={profile?.fullname?.trim() || user.email || "you"}
       roleLabel={roleToLabel(profile?.role)}
       items={consentItems(profile?.role)}
-      eventsOffer={!blocked && eventsScopeAllowed(profile?.role)}
-      eventsLabel={eventsScopeLabel(profile?.role)}
-      ownPage={roleInList(profile?.role, ROLES_AGENT_ASSISTANT)}
+      offer={blocked ? null : writeOffer(profile?.role)}
+      ownPage={roleInList(profile?.role, ROLES_AGENT_ASSISTANT) || isDeveloperRole(profile?.role)}
       params={{ ...check.params, response_type: "code" }}
       blocked={blocked}
     />

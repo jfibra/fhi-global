@@ -295,6 +295,9 @@ const DEVELOPER_NAV: RoleNavEntry[] = [
   { icon: Briefcase, label: "Company Info",  to: "company"  },
   { icon: Layers,    label: "My Projects",   to: "projects" },
   { icon: Images,    label: "Media / Files", to: "media"    },
+  // Their own Claude signed in with their FHI login: reads their company and projects, adds projects as drafts
+  // (lib/mcp/developer.ts; "connect-claude" in SUB_PATH_ROLES).
+  { icon: Plug,      label: "Connect Claude", to: "connect-claude" },
   // No MATERIALS / EBOOKS / VIDEOS here: those are internal-only (see
   // ROLES_INTERNAL_RESOURCES in app-roles.ts), and developers are external
   // partner accounts.

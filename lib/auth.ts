@@ -106,7 +106,8 @@ const SUB_PATH_ROLES: Record<string, readonly string[]> = {
   // Their four share links in one place (features/dashboard/links).
   links: ["agent", "team_leader"],
   // Connect Claude: their own Claude signed in with their FHI login (POST /api/mcp/me, lib/oauth/server.ts).
-  "connect-claude": ["agent", "team_leader"],
+  // A developer partner account too (2026-12-18): its company and projects (lib/mcp/developer.ts).
+  "connect-claude": ["agent", "team_leader", "developer"],
   // The merchant dashboard (features/dashboard/merchant, migration 092): the
   // merchant's own QR, closed deals, documents and business profile.
   qr: ["merchant"],

@@ -17,11 +17,16 @@ import { TutorialVideo } from "./tutorial-video"
  * lib/oauth/server.ts + POST /api/mcp/me; the list is
  * GET /api/account/connected-apps. Agents and team leaders ("connect-claude"
  * in SUB_PATH_ROLES).
+ *
+ * A developer partner account has the same page (2026-12-18) in its own
+ * words: its Claude reads the company's profile and projects and, with the
+ * box ticked, adds and changes its projects (lib/mcp/developer.ts). The
+ * tutorial video is the agents' (it shows events), so it is not shown.
  */
 
-const ROLES = ["agent", "team_leader"] as const
+const ROLES = ["agent", "team_leader", "developer"] as const
 
-type App = { id: string; client_name: string | null; created_at: string; last_used_at: string | null; events?: boolean }
+type App = { id: string; client_name: string | null; created_at: string; last_used_at: string | null; events?: boolean; projects?: boolean }
 
 // claude.ai's connectors list (Plugins → Connectors on a personal account, seen 2026-11-24).
 const CLAUDE_CONNECTORS_URL = "https://claude.ai/plugins?filter=connectors-only"
@@ -51,6 +56,7 @@ export default function ConnectClaudePage() {
   const { role } = useAuth()
   const allowed = useRequireAllowed(roleInList(role, ROLES))
   const leader = role === "team_leader"
+  const developer = role === "developer"
 
   const [origin, setOrigin] = useState("")
   const [apps, setApps] = useState<App[] | null>(null)
@@ -96,15 +102,30 @@ export default function ConnectClaudePage() {
     }
   }
 
-  const questions = [
-    "How are my sales this year, and what is waiting for validation?",
-    "Which of my leads haven't been contacted yet?",
-    "Who registered through my link this month?",
-    "How am I doing on my goal?",
-    ...(leader ? ["Who in my team needs help?", "How is my team doing this quarter?"] : ["What is on the Top Sales board this month?"]),
-    "Create an event: Property Talk at Azizi Venice Sales Gallery, 12 December 2026, 3 pm, 30 seats.",
-    "Make an event like my last one, on 15 January 2027 at 10 am.",
-  ]
+  const questions = developer
+    ? [
+        "Show my projects on FHI and what each one is missing.",
+        "Which of my projects have no price list or no handover date?",
+        "How many times was each of my project pages viewed?",
+        "Add a new project: Marina Heights in Dubai Marina, handover Q4 2028, from AED 1.2M.",
+        "Here is the price list (attached). Save the unit types and prices on Marina Heights.",
+        "Write a description for Marina Heights from this brochure and save it.",
+        "Is Marina Heights ready to publish? If it is, publish it.",
+      ]
+    : [
+        "How are my sales this year, and what is waiting for validation?",
+        "Which of my leads haven't been contacted yet?",
+        "Who registered through my link this month?",
+        "How am I doing on my goal?",
+        ...(leader ? ["Who in my team needs help?", "How is my team doing this quarter?"] : ["What is on the Top Sales board this month?"]),
+        "Create an event: Property Talk at Azizi Venice Sales Gallery, 12 December 2026, 3 pm, 30 seats.",
+        "Make an event like my last one, on 15 January 2027 at 10 am.",
+      ]
+
+  // What a connection may write, in this role's words.
+  const canWrite = (a: App) => (developer ? a.projects === true : a.events === true)
+  const writeBadge = developer ? "Can add projects" : "Can create events"
+  const writeBox = developer ? "Add, change and publish your company\u2019s projects" : "Create, change and publish your own events"
 
   const card = "rounded-2xl border border-[#e8eaed] bg-white px-5 py-4 shadow-[0_2px_12px_-2px_rgba(0,31,63,0.06)]"
 
@@ -116,11 +137,13 @@ export default function ConnectClaudePage() {
           Connect Claude
         </h1>
         <p className="mt-1 text-sm text-[#6b7280]">
-          Ask your own Claude about your sales, leads{leader ? ", team" : ""} and recruits, and create your own events by talking. It reads only your data, and only while you keep it connected.
+          {developer
+            ? "Ask your own Claude about your projects on FHI, and add or update a project by talking: give it the brochure or the price list and it fills in the details. It reaches only your company, and only while you keep it connected."
+            : `Ask your own Claude about your sales, leads${leader ? ", team" : ""} and recruits, and create your own events by talking. It reads only your data, and only while you keep it connected.`}
         </p>
       </div>
 
-      <TutorialVideo className={card} />
+      {developer ? null : <TutorialVideo className={card} />}
 
       <section className={card}>
         <h2 className="font-['Outfit'] text-[17px] font-bold text-[#0d1117]">Three steps, once</h2>
@@ -152,7 +175,11 @@ export default function ConnectClaudePage() {
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#001f3f] font-['Outfit'] text-[13px] font-bold text-white">3</span>
             <div className="min-w-0">
               <p className="font-semibold text-[#0d1117]">Sign in and press Allow</p>
-              <p>Claude opens the FHI sign-in. Use your usual FHI login, read what Claude will be able to see, and press Allow. Keep &ldquo;Create, change and publish your own events&rdquo; ticked if you want Claude to make events for you. Then ask Claude anything about your work, on the computer or in the Claude app on your phone.</p>
+              {developer ? (
+                <p>Claude opens the FHI sign-in. If it asks you to sign in, choose &ldquo;Developer partner? Sign in with your username&rdquo; and use your FHI developer username and password. Read what Claude will be able to see, and press Allow. Keep &ldquo;{writeBox}&rdquo; ticked if you want Claude to add projects for you. Then ask Claude about your projects, on the computer or in the Claude app on your phone.</p>
+              ) : (
+                <p>Claude opens the FHI sign-in. Use your usual FHI login, read what Claude will be able to see, and press Allow. Keep &ldquo;Create, change and publish your own events&rdquo; ticked if you want Claude to make events for you. Then ask Claude anything about your work, on the computer or in the Claude app on your phone.</p>
+              )}
             </div>
           </li>
         </ol>
@@ -171,15 +198,15 @@ export default function ConnectClaudePage() {
                 <div className="min-w-0">
                   <p className="font-semibold text-[#0d1117]">
                     {a.client_name?.trim() || "Claude"}
-                    <span className={`ml-2 inline-block rounded-full px-2 py-0.5 align-middle text-[12px] font-semibold ${a.events ? "bg-[#fdf6e3] text-[#7a5a00]" : "bg-[#f0f2f5] text-[#4b5563]"}`}>
-                      {a.events ? "Can create events" : "Reading only"}
+                    <span className={`ml-2 inline-block rounded-full px-2 py-0.5 align-middle text-[12px] font-semibold ${canWrite(a) ? "bg-[#fdf6e3] text-[#7a5a00]" : "bg-[#f0f2f5] text-[#4b5563]"}`}>
+                      {canWrite(a) ? writeBadge : "Reading only"}
                     </span>
                   </p>
                   <p className="text-[13px] text-[#6b7280]">
                     Connected {when(a.created_at)} · last used {when(a.last_used_at)}
                   </p>
-                  {!a.events ? (
-                    <p className="mt-0.5 text-[13px] text-[#6b7280]">To let Claude create your events, disconnect here, remove the connector in Claude and add it again.</p>
+                  {!canWrite(a) ? (
+                    <p className="mt-0.5 text-[13px] text-[#6b7280]">To let Claude {developer ? "add your projects" : "create your events"}, disconnect here, remove the connector in Claude and add it again.</p>
                   ) : null}
                 </div>
                 {confirming === a.id ? (
@@ -217,7 +244,9 @@ export default function ConnectClaudePage() {
           ))}
         </ul>
         <p className="mt-4 text-[13px] leading-relaxed text-[#6b7280]">
-          Claude reads your own record{leader ? " and your team's" : ""}, plus what the dashboard shows everyone. Other people&apos;s amounts are never included. The only thing it can write is your own events, and only if you kept that box ticked: every event starts as a draft, goes live when you say so, and nothing can be deleted. Admins can see that you connected, never your chats.
+          {developer
+            ? "Claude reads your company profile and your own projects, live and draft. Other developers\u2019 projects are never included. The only thing it can write is your own projects, and only if you kept that box ticked: a new project always starts as a draft, goes live when you say so, and nothing can be deleted. You add photos with the Add photos button on the card Claude shows; the map pin and the Trakheesi permit are added here in the dashboard. FHI admins can see that you connected, never your chats."
+            : `Claude reads your own record${leader ? " and your team\u2019s" : ""}, plus what the dashboard shows everyone. Other people\u2019s amounts are never included. The only thing it can write is your own events, and only if you kept that box ticked: every event starts as a draft, goes live when you say so, and nothing can be deleted. Admins can see that you connected, never your chats.`}
         </p>
       </section>
     </div>

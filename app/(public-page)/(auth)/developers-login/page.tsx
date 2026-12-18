@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
   ensureProfileForUser,
-  getDashboardRouteByRole,
   isInactiveProfile,
+  pickSafePostLoginRedirect,
 } from "@/lib/auth";
 import { createClient, hasServerSupabaseEnv } from "@/lib/supabase/server";
 import { createPageMetadata } from "@/lib/seo";
@@ -29,7 +29,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function DeveloperLoginPage() {
+export default async function DeveloperLoginPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ next?: string | string[] }>;
+}) {
+  // Where to go after signing in: only the Claude sign-in's consent page (or /buy, /rent) is honoured
+  // (pickSafePostLoginRedirect); anything else falls back to the dashboard.
+  const sp = searchParams ? await searchParams : {};
+  const nextParam = typeof sp.next === "string" ? sp.next : Array.isArray(sp.next) ? sp.next[0] : undefined;
   if (!hasServerSupabaseEnv()) {
     return (
       <div className="min-h-screen bg-[#f4f6f9] flex items-center justify-center px-4">
@@ -65,9 +73,9 @@ export default async function DeveloperLoginPage() {
     }
 
     if (profile) {
-      redirect(getDashboardRouteByRole(profile.role));
+      redirect(pickSafePostLoginRedirect(nextParam, profile.role));
     }
   }
 
-  return <DeveloperLoginUI />;
+  return <DeveloperLoginUI nextRedirect={nextParam} />;
 }

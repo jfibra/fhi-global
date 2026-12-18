@@ -54,8 +54,8 @@ export const MCP_APP_MIME = "text/html;profile=mcp-app"
 /** What a tool's definition carries so the host shows the card (the nested key, plus the flat one older hosts read). */
 export const EVENT_CARD_TOOL_META = { ui: { resourceUri: EVENT_CARD_URI }, "ui/resourceUri": EVENT_CARD_URI } as const
 
-/** Where cover photos are served from — the one origin the card may load an image from. */
-function photoOrigins(): string[] {
+/** Where cover photos are served from — the one origin the card may load an image from. (Also the project card's, lib/mcp/project-card.ts.) */
+export function photoOrigins(): string[] {
   const out = new Set<string>(["https://filipinohomes123.s3.ap-southeast-1.amazonaws.com"])
   try {
     const configured = process.env.S3_PUBLIC_URL?.trim()

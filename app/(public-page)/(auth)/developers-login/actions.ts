@@ -5,8 +5,8 @@ import { headers } from "next/headers"
 import { allowRequest, clientIp } from "@/lib/rate-limit"
 import {
   ensureProfileForUser,
-  getDashboardRouteByRole,
   isInactiveProfile,
+  pickSafePostLoginRedirect,
 } from "@/lib/auth";
 import { isDeveloperRole } from "@/lib/app-roles";
 import { createClient, hasServerSupabaseEnv } from "@/lib/supabase/server";
@@ -172,5 +172,6 @@ export async function developerLoginAction(
     ...ctx,
   });
 
-  redirect(getDashboardRouteByRole(profile.role));
+  // The Claude sign-in's consent page when that is what sent them here (the form's hidden `next`); their dashboard otherwise.
+  redirect(pickSafePostLoginRedirect(String(formData.get("next") ?? ""), profile.role));
 }

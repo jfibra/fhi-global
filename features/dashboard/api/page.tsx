@@ -54,7 +54,7 @@ function CopyButton({ text, label = "Copy", className = "" }: { text: string; la
   )
 }
 
-type SignIn = { id: string; user_id: string; name: string | null; role: string | null; status: string | null; client_name: string | null; created_at: string; last_used_at: string | null; events?: boolean }
+type SignIn = { id: string; user_id: string; name: string | null; role: string | null; status: string | null; client_name: string | null; created_at: string; last_used_at: string | null; events?: boolean; projects?: boolean }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "never")
 
@@ -101,7 +101,7 @@ function ClaudeSignIns() {
         {rows ? <span className="text-[13px] text-[#6b7280]">{rows.length ? `${rows.length} connected` : "Nobody connected yet"}</span> : null}
       </div>
       <p className="mt-1 text-[14px] text-[#374151]">
-        Agents and team leaders who connected their own Claude with their FHI login (Connect Claude in their dashboard). Each reads only their own data. An admin who signed in is listed too, and &ldquo;Can create events&rdquo; marks a connection that was allowed to create and publish events. Disconnecting refuses their next call; they can connect again.
+        Agents, team leaders and developer partners who connected their own Claude with their FHI login (Connect Claude in their dashboard). Each reads only their own data. An admin who signed in is listed too. &ldquo;Can create events&rdquo; marks a connection that was allowed to create and publish events, and &ldquo;Can add projects&rdquo; a developer&apos;s connection that may add and change its own company&apos;s projects. Disconnecting refuses their next call; they can connect again.
       </p>
       {error ? <p className="mt-3 text-[14px] text-[#b42318]">{error}</p> : null}
       {rows && rows.length ? (
@@ -112,6 +112,7 @@ function ClaudeSignIns() {
                 <p className="font-semibold text-[#0d1117]">
                   {r.name ?? "Unknown account"} <span className="font-normal text-[#6b7280]">· {roleToLabel(r.role)}</span>
                   {r.events ? <span className="ml-2 inline-block rounded-full bg-[#fdf6e3] px-2 py-0.5 align-middle text-[12px] font-semibold text-[#7a5a00]">Can create events</span> : null}
+                  {r.projects ? <span className="ml-2 inline-block rounded-full bg-[#fdf6e3] px-2 py-0.5 align-middle text-[12px] font-semibold text-[#7a5a00]">Can add projects</span> : null}
                 </p>
                 <p className="text-[13px] text-[#6b7280]">
                   {r.client_name?.trim() || "Claude"} · connected {when(r.created_at)} · last used {when(r.last_used_at)}

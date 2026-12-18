@@ -37,21 +37,22 @@ type Props = {
   name: string
   roleLabel: string
   items: string[]
-  /** A role that manages events is offered the one permission that writes (lib/oauth/server.ts OAUTH_SCOPE_EVENTS). */
-  eventsOffer?: boolean
-  /** The box's words: company events for admin staff, the person's own for agents and team leaders. */
-  eventsLabel?: string
-  /** The person has the Connect Claude page in their dashboard (agents, team leaders) — where they disconnect. */
+  /**
+   * The one permission that writes, when the role has one (writeOffer in lib/oauth/server.ts): events for the
+   * roles that run them, their company's projects for a developer partner account.
+   */
+  offer?: { label: string; note: string; headline: string; apart: string } | null
+  /** The person has the Connect Claude page in their dashboard (agents, team leaders, developers) — where they disconnect. */
   ownPage?: boolean
   params: Record<string, string>
   blocked: "inactive" | "role" | null
 }
 
-export function ConsentUI({ app, backHost, name, roleLabel, items, eventsOffer = false, eventsLabel = "Create, change and publish company events", ownPage = true, params, blocked }: Props) {
+export function ConsentUI({ app, backHost, name, roleLabel, items, offer = null, ownPage = true, params, blocked }: Props) {
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null)
   // Ticked by default: the person sees it, and unticking keeps the connection reading-only.
-  const [events, setEvents] = useState(true)
-  const writes = eventsOffer && events
+  const [ticked, setTicked] = useState(true)
+  const writes = Boolean(offer) && ticked
   const [error, setError] = useState<string | null>(null)
 
   const decide = async (decision: "allow" | "deny") => {
@@ -61,7 +62,8 @@ export function ConsentUI({ app, backHost, name, roleLabel, items, eventsOffer =
       const res = await fetch("/api/oauth/authorize", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...params, decision, events: writes }),
+        // `events` is the name the route read before 2026-12-18; `write` is the same box for any role.
+        body: JSON.stringify({ ...params, decision, write: writes, events: writes }),
       })
       const json = (await res.json().catch(() => ({}))) as { redirect?: string; error?: string }
       if (!res.ok || !json.redirect) {
@@ -87,7 +89,7 @@ export function ConsentUI({ app, backHost, name, roleLabel, items, eventsOffer =
         </div>
         <div className="min-w-0">
           <h1 className="font-['Outfit'] text-[22px] font-bold leading-tight text-[#0d1117]">
-            {writes ? `Allow ${app} to read your FHI data and manage events?` : `Allow ${app} to read your FHI data?`}
+            {writes && offer ? `Allow ${app} to read your FHI data and ${offer.headline}?` : `Allow ${app} to read your FHI data?`}
           </h1>
           <p className="mt-1.5 text-[14px] text-[#4b5563]">
             Signed in as <span className="font-semibold text-[#0d1117]">{name}</span> · {roleLabel}
@@ -101,7 +103,7 @@ export function ConsentUI({ app, backHost, name, roleLabel, items, eventsOffer =
         </p>
       ) : blocked === "role" ? (
         <p className="mt-5 rounded-xl border border-[#f3d9b1] bg-[#fff7e8] px-4 py-3 text-[14px] text-[#7a4b00]">
-          Claude tools are available for agents, team leaders and admin staff. This account&apos;s role ({roleLabel}) is not included yet.
+          Claude tools are available for agents, team leaders, developer partners and admin staff. This account&apos;s role ({roleLabel}) is not included yet.
         </p>
       ) : (
         <>
@@ -114,28 +116,28 @@ export function ConsentUI({ app, backHost, name, roleLabel, items, eventsOffer =
               </li>
             ))}
           </ul>
-          {eventsOffer ? (
+          {offer ? (
             <>
               <p className="mt-5 text-[13px] font-semibold uppercase tracking-wide text-[#6b7280]">{app} can also</p>
               <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-[#e8eaed] bg-[#fafbfc] px-4 py-3">
                 <input
                   type="checkbox"
-                  checked={events}
-                  onChange={(e) => setEvents(e.target.checked)}
+                  checked={ticked}
+                  onChange={(e) => setTicked(e.target.checked)}
                   disabled={busy !== null}
                   className="mt-1 h-[18px] w-[18px] shrink-0 accent-[#001f3f]"
                 />
                 <span className="text-[14.5px] leading-relaxed text-[#1f2937]">
-                  <span className="font-semibold">{eventsLabel}</span>
+                  <span className="font-semibold">{offer.label}</span>
                   <span className="mt-0.5 block text-[13.5px] text-[#4b5563]">
-                    Every event starts as a draft, and it goes live only when you ask for it. Nothing can be deleted. Untick this to keep {app} reading only.
+                    {offer.note} Untick this to keep {app} reading only.
                   </span>
                 </span>
               </label>
             </>
           ) : null}
           <p className="mt-4 text-[13px] leading-relaxed text-[#6b7280]">
-            {writes ? "Apart from events, nothing is written to FHI." : "Reading only — nothing is written to FHI."} You can disconnect any time{ownPage ? " from Connect Claude in your dashboard" : ""}, and a deactivated account is disconnected at once.
+            {writes && offer ? `Apart from ${offer.apart}, nothing is written to FHI.` : "Reading only — nothing is written to FHI."} You can disconnect any time{ownPage ? " from Connect Claude in your dashboard" : ""}, and a deactivated account is disconnected at once.
           </p>
         </>
       )}

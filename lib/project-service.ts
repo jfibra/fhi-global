@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client"
 import { pingSeoRevalidate } from "@/lib/seo-ping"
+import { generateProjectSlug } from "@/lib/projects/slug"
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -181,14 +182,8 @@ export type ProjectFormData = Partial<Omit<Project, "id" | "uuid" | "developers"
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
-export function generateProjectSlug(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-}
+// The slug rule lives in lib/projects/slug.ts (pure), shared with the server-side save in lib/projects/write.ts.
+export { generateProjectSlug }
 
 async function projectSlugExists(
   supabase: ReturnType<typeof createClient>,
